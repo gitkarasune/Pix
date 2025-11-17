@@ -1,5 +1,5 @@
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { Brain, Download, Heart, Search, Sparkles, Zap } from "lucide-react"
+import { Brain, Download, Heart, Search, Sparkles, Zap, Filter } from "lucide-react"
 import { ReactNode } from 'react'
 
 export default function Features() {
@@ -19,7 +19,7 @@ export default function Features() {
             Powerful features designed to help you find, organize, and download the perfect images for any project.
           </p>
         </div>
-        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-2">
+        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
           <Card className="group hover:shadow-lg transition-all duration-300 border-0 bg-background/60 backdrop-blur-sm">
             <CardHeader className="pb-4">
               <CardDecorator>
@@ -31,6 +31,20 @@ export default function Features() {
               <p className="text-muted-foreground">
                 Advanced search capabilities with filters, categories, and intelligent suggestions to find exactly what
                 you need.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card className="group hover:shadow-lg transition-all duration-300 border-0 bg-background/60 backdrop-blur-sm">
+            <CardHeader className="pb-4">
+              <CardDecorator>
+                <Filter className="size-6 text-indigo-600" />
+              </CardDecorator>
+              <h3 className="text-xl font-semibold mt-4">Advanced Filters</h3>
+            </CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground">
+                Refine your search with color palettes, image orientation, and AI mood tags for precise results.
               </p>
             </CardContent>
           </Card>

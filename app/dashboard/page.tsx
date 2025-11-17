@@ -10,14 +10,21 @@ import ImageGrid from "@/components/image-grid"
 import ImageModal from "@/components/image-model"
 import TrendingSection from "@/components/trending-section"
 import Collections from "@/components/collections"
+import { AdvancedFilterModal } from "@/components/ui/advanced-filter-modal"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { UnsplashImage } from "@/lib/types"
 import { unsplashAPI } from "@/lib/unsplash"
 import { deepSeekAPI } from "@/lib/deepseek"
 import { Button } from "@/components/ui/button"
-import { Grid, TrendingUp, Folder } from "lucide-react"
+import { RefreshCw, Grid, TrendingUp, Folder, Sliders } from "lucide-react"
 import { toast } from "sonner"
 import { useUserStorage } from "@/lib/use-user-storage"
+
+interface FilterState {
+  colors: string[]
+  orientation: "all" | "landscape" | "portrait" | "squarish"
+  moodTags: string[]
+}
 
 export default function DashboardPage() {
   const { user } = useUser()
@@ -31,7 +38,12 @@ export default function DashboardPage() {
   const [selectedImage, setSelectedImage] = useState<UnsplashImage | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [activeTab, setActiveTab] = useState("gallery")
-  const { getItem, setItem } = useUserStorage();
+  const [isFilterOpen, setIsFilterOpen] = useState(false)
+  const [filters, setFilters] = useState<FilterState>({
+    colors: [],
+    orientation: "all",
+    moodTags: [],
+  })
 
   // Load initial random images
   useEffect(() => {
@@ -52,6 +64,11 @@ export default function DashboardPage() {
       const randomImages = await unsplashAPI.getRandomPhotos(30)
       setImages(randomImages)
       setCurrentQuery("")
+      setFilters({
+        colors: [],
+        orientation: "all",
+        moodTags: [],
+      })
     } catch (error) {
       console.error("Error loading images:", error)
       toast.error("Failed to load images. Please try again.")
@@ -68,7 +85,12 @@ export default function DashboardPage() {
 
       // Get search results
       const searchResults = await unsplashAPI.searchPhotos(query, 1, 30)
-      setImages(searchResults.results)
+      let results = searchResults.results
+
+      // Apply filters
+      results = applyFilters(results)
+
+      setImages(results)
 
       // Get AI suggestions
       const aiSuggestions = await deepSeekAPI.generateSearchSuggestions(query)
@@ -82,6 +104,84 @@ export default function DashboardPage() {
     } catch (error) {
       console.error("Error searching images:", error)
       toast.error("Failed to search images. Please try again.")
+    } finally {
+      setSearchLoading(false)
+    }
+  }
+
+  const applyFilters = (imagesToFilter: UnsplashImage[]): UnsplashImage[] => {
+    return imagesToFilter.filter((image) => {
+      // Color filter - match multiple colors
+      if (filters.colors.length > 0) {
+        const colorMap: { [key: string]: string } = {
+          red: "#FF0000",
+          blue: "#0000FF",
+          green: "#00FF00",
+          yellow: "#FFFF00",
+          purple: "#800080",
+          orange: "#FFA500",
+          black: "#000000",
+          white: "#FFFFFF",
+          gray: "#808080",
+        }
+
+        const imageColor = image.color?.toUpperCase()
+        const matchesColor = filters.colors.some(
+          (color) => imageColor === colorMap[color].toUpperCase()
+        )
+
+        if (!matchesColor) {
+          return false
+        }
+      }
+
+      // Orientation filter
+      if (filters.orientation && filters.orientation !== "all") {
+        const ratio = image.width / image.height
+
+        if (filters.orientation === "landscape" && ratio <= 1.2) {
+          return false
+        }
+        if (filters.orientation === "portrait" && ratio >= 0.8) {
+          return false
+        }
+        if (filters.orientation === "squarish" && (ratio < 0.9 || ratio > 1.1)) {
+          return false
+        }
+      }
+
+      // Mood tags filter (mock - in production, use AI image analysis API)
+      if (filters.moodTags.length > 0) {
+        // Placeholder: real implementation would analyze image and match mood
+        return true
+      }
+
+      return true
+    })
+  }
+
+  const handleApplyFilters = async (newFilters: FilterState) => {
+    setFilters(newFilters)
+    setIsFilterOpen(false)
+
+    try {
+      setSearchLoading(true)
+      setPage(1)
+
+      let results: UnsplashImage[]
+      if (currentQuery) {
+        const searchResults = await unsplashAPI.searchPhotos(currentQuery, 1, 30)
+        results = searchResults.results
+      } else {
+        results = await unsplashAPI.getRandomPhotos(30)
+      }
+
+      results = applyFilters(results)
+      setImages(results)
+      toast.success("Filters applied successfully!")
+    } catch (error) {
+      console.error("Error applying filters:", error)
+      toast.error("Failed to apply filters. Please try again.")
     } finally {
       setSearchLoading(false)
     }
@@ -119,10 +219,12 @@ export default function DashboardPage() {
       document.body.removeChild(link)
       window.URL.revokeObjectURL(url)
 
-      const savedDownloads = getItem("downloads")
-     const downloads = savedDownloads ? JSON.parse(savedDownloads) : []
-      const updatedDownloads = [image.id, ...downloads.filter((id: string) => id !== image.id)]
-      setItem("downloads", updatedDownloads)
+      const downloads = JSON.parse(localStorage.getItem("pixelvault-downloads") || "[]")
+      const updatedDownloads = [
+        image.id,
+        ...downloads.filter((id: string) => id !== image.id),
+      ]
+      localStorage.setItem("pixelvault-downloads", JSON.stringify(updatedDownloads))
 
       toast.success("Your image is being downloaded.")
     } catch (error) {
@@ -132,13 +234,19 @@ export default function DashboardPage() {
   }
 
   const handleFavorite = (image: UnsplashImage) => {
-    const newFavorites = favorites.includes(image.id)
+    const isFavorited = favorites.includes(image.id)
+    const newFavorites = isFavorited
       ? favorites.filter((id) => id !== image.id)
       : [...favorites, image.id]
 
     setFavorites(newFavorites)
-    setItem("favorites", newFavorites)
-    toast.success(`${favorites.includes(image.id) ? 'Image removed from your favorites.' : 'Image added to your favorites.'}`)
+    localStorage.setItem("pixelvault-favorites", JSON.stringify(newFavorites))
+
+    toast.success(
+      isFavorited
+        ? "Image removed from your favorites."
+        : "Image added to your favorites."
+    )
   }
 
   const loadMoreImages = async () => {
@@ -156,10 +264,12 @@ export default function DashboardPage() {
         newImages = await unsplashAPI.getRandomPhotos(30)
       }
 
+      newImages = applyFilters(newImages)
       setImages((prev) => [...prev, ...newImages])
       setPage(nextPage)
     } catch (error) {
       console.error("Error loading more images:", error)
+      toast.error("Failed to load more images.")
     } finally {
       setSearchLoading(false)
     }
@@ -172,12 +282,6 @@ export default function DashboardPage() {
       <main className="container mx-auto px-4 py-8 relative overflow-x-hidden max-w-full">
         {/* Welcome Section */}
         <div className="text-center mb-8">
-
-          {/* <div className="absolute pointer-events-none -z-0 top-20 left-20 w-72 h-72 bg-gradient-to-r from-cyan-500/10 to-blue-500/10 dark:from-cyan-500/20 dark:to-blue-500/20 rounded-full blur-3xl" />
-          <div className="absolute pointer-events-none -z-0 bottom-20 right-20 w-96 h-96 bg-gradient-to-r from-purple-500/10 to-pink-500/10 dark:from-purple-500/20 dark:to-pink-500/20 rounded-full blur-3xl" />
-          <div className="absolute pointer-events-none -z-0 top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-gradient-to-r from-indigo-500/5 to-cyan-500/5 dark:from-indigo-500/10 dark:to-cyan-500/10 rounded-full blur-3xl" /> */}
-
-          {/* <h1 className="text-3xl font-bold mb-2">Welcome back, {user?.firstName || "Explorer"}!</h1> */}
           <h1 className="mb-2 mt-5 text-4xl font-bold md:text-6xl xl:text-7xl xl:[line-height:1.125]">
             Welcome back, {user?.firstName || "Explorer"}!
           </h1>
@@ -194,8 +298,8 @@ export default function DashboardPage() {
         </div>
 
         {/* Main Content Tabs */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full ">
-          <TabsList className="grid w-full max-w-5xl mx-auto grid-cols-3 mb-8">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="grid w-full grid-cols-3 mb-8">
             <TabsTrigger value="gallery" className="flex items-center gap-2">
               <Grid className="h-4 w-4" />
               Gallery
@@ -212,26 +316,38 @@ export default function DashboardPage() {
 
           <TabsContent value="gallery" className="space-y-6">
             {/* Action Bar */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center">
-                <h2 className="text-sm font-semibold">
+            <div className="flex items-center justify-between flex-wrap gap-4">
+              <div className="flex items-center gap-4">
+                <h2 className="text-xl font-semibold">
                   {currentQuery ? `Results for "${currentQuery}"` : "Discover Images"}
                 </h2>
-                
-              </div>
-
-              <div className="flex flex-col ga-2">
-              {/* <div className="text-sm text-muted-foreground">{images.length} images</div> */}
-              <Button className="text-sm mb-1" size="sm">
-                    {images.length} images
-                  </Button>
-
-               {currentQuery && (
-                  <Button variant="outline" size="sm" onClick={loadRandomImages} disabled={loading}>
+                {currentQuery && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={loadRandomImages}
+                    disabled={loading}
+                  >
+                    <RefreshCw className="h-4 w-4 mr-2" />
                     Show Random
                   </Button>
                 )}
+              </div>
+
+              <div className="flex items-center gap-4">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsFilterOpen(true)}
+                  className="flex items-center gap-2"
+                >
+                  <Sliders className="h-4 w-4" />
+                  Filters
+                </Button>
+                <div className="text-sm text-muted-foreground">
+                  {images.length} images
                 </div>
+              </div>
             </div>
 
             {/* Image Grid */}
@@ -247,16 +363,19 @@ export default function DashboardPage() {
             {/* Load More */}
             {images.length > 0 && !loading && (
               <div className="text-center mt-12">
-                <Button onClick={loadMoreImages} disabled={searchLoading} size="lg" variant="outline">
+                <Button
+                  onClick={loadMoreImages}
+                  disabled={searchLoading}
+                  size="lg"
+                  variant="outline"
+                >
                   {searchLoading ? (
                     <>
                       <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent mr-2" />
                       Loading...
                     </>
                   ) : (
-                    <>
-                      Load More Images
-                    </>
+                    <>Load More Images</>
                   )}
                 </Button>
               </div>
@@ -264,7 +383,10 @@ export default function DashboardPage() {
           </TabsContent>
 
           <TabsContent value="trending">
-            <TrendingSection onImageClick={handleImageClick} onCategoryClick={handleCategorySelect} />
+            <TrendingSection
+              onImageClick={handleImageClick}
+              onCategoryClick={handleCategorySelect}
+            />
           </TabsContent>
 
           <TabsContent value="collections">
@@ -285,6 +407,14 @@ export default function DashboardPage() {
             setIsModalOpen(true)
           }}
           isFavorite={selectedImage ? favorites.includes(selectedImage.id) : false}
+        />
+
+        {/* Advanced Filter Modal */}
+        <AdvancedFilterModal
+          isOpen={isFilterOpen}
+          onClose={() => setIsFilterOpen(false)}
+          onApply={handleApplyFilters}
+          currentFilters={filters}
         />
       </main>
     </div>

@@ -1,44 +1,17 @@
-
-"use client"
-
+"use client" // <--- ADD THIS LINE FIRST
 import { useUser } from "@clerk/nextjs"
 import React, { useState, useEffect } from "react"
 import DashboardHeader from "@/components/dashboard-header"
 import { ContributionChart } from "@/components/contribution-chart"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import {
-  TrendingUp,
-  MapPin,
-  Mail,
-  Award,
-  Download,
-  Heart,
-  Folder,
-  Search,
-  User
-} from "lucide-react"
-import { useUserStorage } from "@/lib/use-user-storage"
-import ProfileLoading from "./loading"
-import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { motion, AnimatePresence } from "framer-motion"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { toast } from "sonner"
-
-interface ProfileData {
-  gender: string
-  location: string
-  bio: string
-}
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Calendar, Download, Heart, ImageIcon, Mail, User, Trash2 } from "lucide-react"
+import { useState, useEffect } from "react"
 
 export default function ProfilePage() {
   const { user } = useUser()
-  const { getItem, setItem, removeItem } = useUserStorage()
-  const [shake, setShake] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
   const [stats, setStats] = useState({
     downloads: 0,
     favorites: 0,
@@ -55,10 +28,9 @@ export default function ProfilePage() {
   const [editOpen, setEditOpen] = useState(false)
 
   useEffect(() => {
-    const downloads = getItem("downloads")
-    const favorites = getItem("favorites")
-    const collections = getItem("collections")
-    const searches = getItem("searches")
+    const downloads = localStorage.getItem("pixelvault-downloads")
+    const favorites = localStorage.getItem("pixelvault-favorites")
+    const searches = localStorage.getItem("pixelvault-searches")
 
     setStats({
       downloads: downloads ? JSON.parse(downloads).length : 0,
@@ -74,6 +46,40 @@ export default function ProfilePage() {
       setProfileData(JSON.parse(savedProfile))
     }
   }, [user, getItem])
+
+  // Call server API to delete account securely
+  const handleDeleteAccount = async () => {
+    if (!user) return
+
+    const confirmDelete = window.confirm(
+      "WARNING: Are you absolutely sure you want to delete your account? This action is irreversible and will permanently delete all associated data."
+    )
+
+    if (!confirmDelete) return
+
+    setIsDeleting(true)
+    try {
+      const res = await fetch("/api/delete-account", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      })
+
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}))
+        throw new Error(payload?.error || "Failed to delete account")
+      }
+
+      // Post-deletion cleanup
+      localStorage.clear()
+      alert("Your account has been permanently deleted.")
+      // Redirect to homepage or goodbye page
+      window.location.href = "/"
+    } catch (err) {
+      console.error("Account Deletion Failed:", err)
+      alert("Failed to delete account. Please try again or contact support.")
+      setIsDeleting(false)
+    }
+  }
 
   if (!user) {
     return (
@@ -303,26 +309,44 @@ export default function ProfilePage() {
                   <ContributionChart />
                 </div>
               </div>
-            </div>
+            </CardContent>
+          </Card>
 
-            {/* Quick Actions */}
-            <Card>
-              <CardContent className="p-6">
-                <h3 className="font-semibold mb-4">Quick Actions</h3>
-                <div className="flex flex-wrap gap-3">
-                  <Button asChild>
-                    <a href="/dashboard">Browse Gallery</a>
-                  </Button>
-                  <Button variant="outline" asChild>
-                    <a href="/favorites">View Favorites</a>
-                  </Button>
-                  <Button variant="outline" onClick={handleClearData}>
-                    Clear Data
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+          {/* Quick Actions */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Quick Actions</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-wrap gap-4 items-center">
+                <Button asChild>
+                  <a href="/dashboard">Browse Gallery</a>
+                </Button>
+                <Button variant="outline" asChild>
+                  <a href="/favorites">View Favorites</a>
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    localStorage.clear()
+                    window.location.reload()
+                  }}
+                >
+                  Clear Local Data
+                </Button>
+
+                <Button
+                  variant="destructive"
+                  onClick={handleDeleteAccount}
+                  disabled={isDeleting}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {isDeleting ? "Deleting..." : "Delete Account"}
+                </Button>
+
+              </div>
+            </CardContent>
+          </Card>
         </div>
       </main>
 
